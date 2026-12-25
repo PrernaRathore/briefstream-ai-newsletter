@@ -9,6 +9,7 @@ from pymongo.errors import DuplicateKeyError
 from lib import pipeline
 from lib.dates import now_utc
 from lib.db import db
+from lib.origin import public_origin
 
 router = APIRouter()
 
@@ -17,6 +18,8 @@ JOBS = {
     "generate": ["briefings"],
     "deliver": ["send"],
     "weekly": ["review"],
+    "picks": ["picks"],
+    "shoutout": ["shoutout"],
 }
 
 
@@ -42,5 +45,5 @@ async def cron(job: str, request: Request):
             await db.cron_deliveries.insert_one({"run_id": run_key, "job": job, "received_at": now_utc()})
         except DuplicateKeyError:
             return {"status": "duplicate"}
-    run = await pipeline.start_run(JOBS[job], trigger=f"cron:{job}")
+    run = await pipeline.start_run(JOBS[job], trigger=f"cron:{job}", base_url=public_origin(request))
     return {"status": "accepted", "run_id": run["id"]}

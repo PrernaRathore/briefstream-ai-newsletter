@@ -1,0 +1,225 @@
+{
+  "theme_strategy": {
+    "mode": "light",
+    "rationale": "BriefStream is a morning executive ritual product ('morning briefing delivered with coffee'). Editorial news reading requires high optical acuity, crisp typographic hierarchy, and warm paper-like serenity (#FAFAF7 canvas, #141618 deep carbon ink). A warm editorial paper aesthetic avoids eye strain while delivering executive gravity, paired with refined dark operational panels for backend pipeline visibility.",
+    "emotional_archetype": "ARCHETYPE 4: SWISS & HIGH-CONTRAST + WARM EDITORIAL GAZETTE (Deep Carbon, Warm Bone Paper, Signal Terracotta #C84B31 accent, Forest Pine #1E4D3E for significance, Vintage Amber #D97706 for urgency)"
+  },
+  "typography": {
+    "font_family_pairing": {
+      "heading": "Lora Variable",
+      "body": "Plus Jakarta Sans Variable",
+      "mono": "JetBrains Mono Variable"
+    },
+    "fontsource_imports": [
+      "@fontsource-variable/lora",
+      "@fontsource-variable/plus-jakarta-sans",
+      "@fontsource-variable/jetbrains-mono"
+    ],
+    "scale_px": {
+      "display": 52,
+      "h1": 40,
+      "h2": 28,
+      "h3": 20,
+      "h4": 18,
+      "body": 16,
+      "caption": 14,
+      "micro": 12
+    },
+    "rules": {
+      "reading_measure": "max-w-[700px] for story summaries and narrative audit blocks",
+      "line_height": "leading-[1.7] for editorial summaries, leading-tight for headlines",
+      "letter_spacing": "tracking-tight for Lora headings, tracking-[0.08em] uppercase for JetBrains Mono datelines and kicker badges"
+    }
+  },
+  "colors": {
+    "surfaces": [
+      {
+        "name": "page",
+        "kind": "solid",
+        "bg": "#FAFAF7",
+        "on_bg": "#141618",
+        "on_bg_muted": "#575E66",
+        "roles": {
+          "link": "#141618",
+          "error": "#B91C1C",
+          "success": "#15803D",
+          "border": "#E5E4DE",
+          "kicker": "#C84B31"
+        }
+      },
+      {
+        "name": "panel",
+        "kind": "solid",
+        "bg": "#FFFFFF",
+        "on_bg": "#141618",
+        "on_bg_muted": "#646D77",
+        "roles": {
+          "link": "#C84B31",
+          "border": "#EAE8E1",
+          "highlight": "#F5F3EC"
+        }
+      },
+      {
+        "name": "reading_card",
+        "kind": "solid",
+        "bg": "#FFFFFF",
+        "on_bg": "#181A1D",
+        "on_bg_muted": "#555D66",
+        "roles": {
+          "why_it_matters_bg": "#F4F1EA",
+          "why_it_matters_text": "#24282D",
+          "urgency_breaking_bg": "#FEF2F2",
+          "urgency_breaking_text": "#991B1B",
+          "urgency_significant_bg": "#F0FDF4",
+          "urgency_significant_text": "#166534",
+          "urgency_background_bg": "#F8FAFC",
+          "urgency_background_text": "#334155"
+        }
+      },
+      {
+        "name": "ops_console",
+        "kind": "solid",
+        "bg": "#0F1115",
+        "on_bg": "#F1F3F5",
+        "on_bg_muted": "#8B95A2",
+        "roles": {
+          "live_indicator": "#22C55E",
+          "pipeline_line": "#262C36",
+          "counter_accent": "#E2E8F0",
+          "border": "#1E242E"
+        }
+      },
+      {
+        "name": "inverse",
+        "kind": "solid",
+        "bg": "#141618",
+        "on_bg": "#FAFAF7",
+        "on_bg_muted": "#A1A8B2"
+      },
+      {
+        "name": "hero",
+        "kind": "solid",
+        "bg": "#F3EFE6",
+        "on_bg": "#141618",
+        "on_bg_muted": "#505862",
+        "roles": {
+          "edition_tag": "#C84B31",
+          "rule_line": "#DDD8CC"
+        }
+      }
+    ],
+    "accent": "#C84B31",
+    "on_accent": "#FFFFFF",
+    "secondary_accent": "#1E4D3E",
+    "on_secondary_accent": "#FFFFFF"
+  },
+  "tailwind_css_entry_tokens": {
+    "path": "/app/frontend/src/index.css",
+    "theme_block": "@theme inline {\n  --font-heading: 'Lora Variable', Georgia, serif;\n  --font-sans: 'Plus Jakarta Sans Variable', -apple-system, sans-serif;\n  --font-mono: 'JetBrains Mono Variable', monospace;\n  --color-paper: #FAFAF7;\n  --color-ink: #141618;\n  --color-terracotta: #C84B31;\n  --color-pine: #1E4D3E;\n}",
+    "root_variables": ":root {\n  --background: #FAFAF7;\n  --foreground: #141618;\n  --card: #FFFFFF;\n  --card-foreground: #141618;\n  --popover: #FFFFFF;\n  --popover-foreground: #141618;\n  --primary: #141618;\n  --primary-foreground: #FAFAF7;\n  --secondary: #F3EFE6;\n  --secondary-foreground: #141618;\n  --muted: #EAE6DC;\n  --muted-foreground: #575E66;\n  --accent: #C84B31;\n  --accent-foreground: #FFFFFF;\n  --destructive: #B91C1C;\n  --destructive-foreground: #FFFFFF;\n  --border: #E5E2D8;\n  --input: #E5E2D8;\n  --ring: #C84B31;\n  --radius: 0.375rem;\n}"
+  },
+  "entry_surfaces": {
+    "/": "split masthead editorial hero — left brand philosophy & live edition index, right featured morning briefing preview with role selector",
+    "/login": "branded split login — left editorial quote & morning briefing ritual showcase, right clean Clerk/Session auth panel",
+    "/onboarding": "focused step-by-step role and topic curation studio — visual 40-topic tag mesh with industry/seniority selector",
+    "/today": "gazette editorial column with live audio-read estimate, morning weather & market pulse kicker, 8 curated stories with personalization callouts",
+    "/archive": "chronological edition archive with key theme tags and search filters",
+    "/settings": "clean tabbed profile & topic affinity calibrator with individual reader engagement metrics",
+    "/admin": "high-contrast dual-tone ops cockpit — top live ingestion telemetry ticker, center 5-stage interactive pipeline flow, bottom audit log and A/B test charts"
+  },
+  "layouts": {
+    "reader_briefing": {
+      "container": "max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12",
+      "structure": "Editorial Masthead with Edition No., Date, and Personalization Subtitle -> Sticky Filter Ribbon (All, Breaking, Deep Dive, Tech, Policy) -> Vertical Hairline-separated Story Flow (no bloated boxy cards, clean 1px borders with generous padding p-6 md:p-8) -> Bottom Feedback & Share Actions",
+      "responsive": "Single column on mobile (p-4), generous margins on desktop with right-side sticky 'Briefing Index' mini-nav on wide screens"
+    },
+    "admin_pipeline": {
+      "container": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8",
+      "structure": "Ops Bar (Status: Operational, Last Ingest 14m ago) -> 4 Telemetry Metric Blocks -> Visual 5-Node Interactive Pipeline (Ingest -> Dedupe -> Score -> Synthesize -> Dispatch) -> Two-Column Split (Left: AI Daily Audit Narrative & A/B Subject Line Recharts; Right: Live Article Feed & Topic CTR Leaderboard)"
+    }
+  },
+  "components_design_spec": {
+    "briefing_story_card": {
+      "anatomy": [
+        "Header row: [Urgency Badge (Breaking / Significant / Background)] + [Topic Pill] + [Source domain + 2m read time] + [Significance Score (e.g. 9.4/10)]",
+        "Title: font-heading text-xl sm:text-2xl font-semibold text-ink leading-snug hover:text-terracotta transition-colors duration-200 cursor-pointer",
+        "AI 3-Sentence Summary: font-sans text-base text-[#2E3338] leading-relaxed pt-2",
+        "Personalized 'Why This Matters for You' Box: p-3.5 bg-[#F4F1EA] border-l-2 border-terracotta rounded-r-sm text-sm font-sans text-[#1E2226] italic mt-3.5 flex items-start gap-2.5",
+        "Footer: Source External Link button with ArrowUpRight, Bookmark toggle button, 'Rate Relevance' micro thumbs"
+      ],
+      "anti_pattern_avoidance": "DO NOT wrap each story in thick shadows or giant rounded corners. Use crisp border-b border-[#E5E2D8] pb-8 pt-8 first:pt-2 with generous breathing room."
+    },
+    "pipeline_node_card": {
+      "anatomy": [
+        "Stage index & title (e.g. '01. INGESTION', '02. DEDUPE & MERGE')",
+        "Live status pulse (Green dot / amber processing)",
+        "Counter (e.g., '14,280 articles ingested today', '1,120 duplicates merged')",
+        "Processing rate micro-metric (e.g., 'Avg latency: 420ms', 'Accuracy: 99.4%')",
+        "Hover micro-detail showing active source feeds (Reuters, TechCrunch, Bloomberg, SEC Filings)"
+      ]
+    },
+    "onboarding_topic_mesh": {
+      "anatomy": [
+        "Categories: Technology & AI, Macro & Finance, Health & Biotech, Energy & Climate, Policy & Law, Consumer & Retail",
+        "Topic Chips: Selectable multi-tag chips with active terracotta fill, count indicator ('Picked 7 of 40 topics'), seniority toggle (IC, Lead, Director, VP, C-Suite)"
+      ]
+    }
+  },
+  "motion": {
+    "micro_interactions": {
+      "story_hover": "Subtle -translate-y-[1px] and title color transition to terracotta with 0.2s ease-out",
+      "button_press": "scale-[0.98] active transition-transform duration-100",
+      "pipeline_pulse": "CSS keyframe pulse-subtle for live node indicators",
+      "drawer_and_tabs": "smooth layout transition with AnimatePresence from motion/react"
+    },
+    "keyframes": {
+      "pulse_glow": "@keyframes pulseGlow { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(1.05); } }",
+      "ticker_slide": "@keyframes tickerSlide { from { transform: translateX(0); } to { transform: translateX(-50%); } }"
+    }
+  },
+  "accessibility": {
+    "contrast_check": "All text combinations strictly meet or exceed WCAG AA 4.5:1. Primary ink #141618 on #FAFAF7 paper is 16.2:1. Terracotta #C84B31 on #FAFAF7 is 4.8:1.",
+    "reduced_motion": "@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }",
+    "focus_states": "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAFAF7]",
+    "test_attributes": "All interactive elements and metrics MUST use role-based data-testid (e.g., data-testid='story-card-item-1', data-testid='pipeline-ingest-counter', data-testid='topic-chip-ai-infra', data-testid='btn-complete-onboarding')"
+  },
+  "image_urls": {
+    "editorial_lifestyle": [
+      {
+        "url": "https://images.unsplash.com/photo-1589779255318-fcc1cd7a38d2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzR8MHwxfHNlYXJjaHwxfHxlZGl0b3JpYWwlMjBuZXdzJTIwcmVhZGVyJTIwdGFibGV0JTIwY29mZmVlfGVufDB8fHx8MTc5ODEzNjkyNHww&ixlib=rb-4.1.0&q=85",
+        "description": "Minimalist morning desk with coffee mug and clean tablet reading surface for hero background and auth visual split",
+        "category": "hero_and_auth_visuals"
+      },
+      {
+        "url": "https://images.pexels.com/photos/19467239/pexels-photo-19467239.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Warm coffee break with newspaper and camera for editorial atmosphere",
+        "category": "lifestyle_context"
+      }
+    ],
+    "subscriber_avatars": [
+      {
+        "url": "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDZ8MHwxfHNlYXJjaHwzfHxwcm9mZXNzaW9uYWwlMjBidXNpbmVzcyUyMHBvcnRyYWl0JTIwYXZhdGFyfGVufDB8fHx8MTc5ODEzNjkyNHww&ixlib=rb-4.1.0&q=85",
+        "description": "Executive subscriber avatar: Marcus Chen, VP of Strategy",
+        "category": "testimonials_and_user_profiles"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1560250097-0b93528c311a?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDZ8MHwxfHNlYXJjaHwxfHxwcm9mZXNzaW9uYWwlMjBidXNpbmVzcyUyMHBvcnRyYWl0JTIwYXZhdGFyfGVufDB8fHx8MTc5ODEzNjkyNHww&ixlib=rb-4.1.0&q=85",
+        "description": "Admin Ops Lead avatar: David Miller, Head of Content Intelligence",
+        "category": "admin_profile"
+      },
+      {
+        "url": "https://images.pexels.com/photos/12396627/pexels-photo-12396627.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Subscriber avatar: Dr. Sarah Lin, Biotech Venture Lead",
+        "category": "testimonials_and_user_profiles"
+      }
+    ]
+  },
+  "instructions_to_main_agent": [
+    "1. Replace font import in frontend/src/index.css with Lora Variable, Plus Jakarta Sans Variable, and JetBrains Mono Variable. Map --font-heading to Lora and --font-sans to Plus Jakarta Sans.",
+    "2. Implement both Member Reader Experience (/today, /onboarding, /archive, /settings) and Admin Operations Control Room (/admin) with seamless tab or role switcher for preview testing.",
+    "3. On /today, render exactly 8 hyper-relevant curated stories with Urgency badges, 3-sentence summary, 'Why this matters for you' callout box, read time, significance score, and external source link.",
+    "4. On /admin, provide the live 5-stage pipeline (Ingest -> Dedupe -> Score -> Generate -> Send), live stat counters (articles ingested, duplicates merged, passing threshold, sent), the AI Daily Audit Narrative text block, Recharts charts for CTR by topic and Subject line A/B test, and a recent ingested articles data table.",
+    "5. Use Lucide icons consistently (Newspaper, Sparkles, Filter, Bookmark, Share2, ArrowUpRight, Cpu, Layers, BarChart3, CheckCircle2, AlertCircle, RefreshCw, Sliders, Settings, Users).",
+    "6. Ensure all interactive buttons, pills, forms, and charts have data-testid attributes for Playwright verification."
+  ]
+}

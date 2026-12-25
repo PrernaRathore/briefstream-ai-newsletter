@@ -1,12 +1,15 @@
 """Profile (/me), engagement stats, and the admin Users page."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import ReturnDocument
 
 from lib.auth import ENV, IN_ENV, current_member, effective_role, require_role
+from lib.dates import now_utc
 from lib.db import db
+from lib.origin import public_origin
 from lib.topics import INDUSTRIES, JOB_ROLES, SENIORITY, TOPIC_SLUGS
-from models.schemas import MeStatsOut, ProfileOut, ProfileUpdate, RoleUpdate, TopicStat, UserAdminOut
+from lib.tuning import leaning_for
+from models.schemas import CrmSuggestionOut, LeaningOut, ReaderSlackIn, ReaderSlackOut, MeStatsOut, ProfileOut, ProfileUpdate, RoleUpdate, TopicStat, UserAdminOut
 
 router = APIRouter()
 
@@ -79,6 +82,87 @@ async def my_stats(member: dict = Depends(current_member)):
         ctr=round(clicks / max(briefings, 1), 4),
         top_topics=[TopicStat(topic=(r["_id"] or "unknown"), clicks=r["clicks"]) for r in rows],
     )
+
+
+@router.get("/me/leaning", response_model=LeaningOut)
+async def my_leaning(member: dict = Depends(current_member)):
+    """Which topic groups this reader's tuned segment weights currently favour or damp."""
+    return LeaningOut(**await leaning_for(member))
+
+
+@router.get("/me/crm-suggestion", response_model=CrmSuggestionOut)
+async def my_crm_suggestion(member: dict = Depends(current_member)):
+    """Industry / role / seniority (and starter topics) from the reader's HubSpot contact, to pre-fill onboarding."""
+    from lib import hubspot
+
+    if not hubspot.configured():
+        return CrmSuggestionOut(available=False)
+    try:
+        s = await hubspot.suggestion_for(member)
+    except hubspot.HubSpotError:
+        return CrmSuggestionOut(available=False)
+    return CrmSuggestionOut(available=True, **{k: s.get(k) for k in ("company", "jobtitle", "industry", "job_role", "seniority")},
+                            found=bool(s.get("found")), topics=s.get("topics") or [])
+
+
+async def _reader_slack(member: dict) -> ReaderSlackOut:
+    from lib import slack
+
+    sd = member.get("slack_dm") or {}
+    team, available = None, False
+    if slack.configured():
+        try:
+            team, available = (await slack.workspace())["team"], True
+        except Exception:
+            available = False
+    return ReaderSlackOut(available=available, team=team, enabled=bool(sd.get("enabled")),
+                          last_sent_at=sd.get("last_sent_at"), last_error=sd.get("last_error"))
+
+
+@router.get("/me/slack", response_model=ReaderSlackOut)
+async def my_slack(member: dict = Depends(current_member)):
+    return await _reader_slack(member)
+
+
+@router.put("/me/slack", response_model=ReaderSlackOut)
+async def set_my_slack(body: ReaderSlackIn, member: dict = Depends(current_member)):
+    """Opt in/out of getting the 6:30 briefing as a Slack DM. Opting in matches the sign-in email to a Slack member."""
+    from lib import slack
+
+    if body.enabled:
+        if not slack.configured():
+            raise HTTPException(409, "Slack delivery isn't available yet")
+        if not member.get("email"):
+            raise HTTPException(422, "your account has no email to match in Slack")
+        try:
+            uid = await slack.lookup_user(member["email"])
+        except slack.SlackError as exc:
+            if str(exc) == "users_not_found":
+                raise HTTPException(404, f"No Slack member uses {member['email']} in this workspace")
+            raise HTTPException(503, f"Slack unavailable: {exc}")
+        sd = {"enabled": True, "slack_user_id": uid, "enabled_at": now_utc(), "last_error": None}
+    else:
+        sd = {**(member.get("slack_dm") or {}), "enabled": False}
+    fresh = await db.users.find_one_and_update({"user_id": member["user_id"]}, {"$set": {"slack_dm": sd}},
+                                               projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    return await _reader_slack(fresh)
+
+
+@router.post("/me/slack/send")
+async def send_me_slack(request: Request, member: dict = Depends(current_member)):
+    """DM the reader their latest briefing right now."""
+    from lib.pipeline import leaning_line, slack_deliver, stories_for
+
+    if not (member.get("slack_dm") or {}).get("enabled"):
+        raise HTTPException(409, "turn on Slack delivery first")
+    brief = await db.briefings.find_one({"user_id": member["user_id"]}, {"_id": 0}, sort=[("date", -1)])
+    if not brief:
+        raise HTTPException(404, "no briefing yet")
+    ok = await slack_deliver(member, brief, await stories_for(brief), await leaning_line(member), public_origin(request))
+    if not ok:
+        fresh = await db.users.find_one({"user_id": member["user_id"]}, {"_id": 0, "slack_dm": 1})
+        raise HTTPException(502, f"Slack DM failed: {((fresh or {}).get('slack_dm') or {}).get('last_error')}")
+    return {"sent": True, "date": brief["date"]}
 
 
 @router.get("/users", response_model=list[UserAdminOut])

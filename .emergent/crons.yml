@@ -27,3 +27,17 @@ crons:
     endpoint: "{{BASE_URL}}/api/cron/weekly"
     method: POST
     enabled: true
+  - name: slack-story-picks
+    description: "Posts the day's top candidate stories to Slack so the team can react to boost them"
+    cron: "0 16 * * *"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/picks"
+    method: POST
+    enabled: true
+  - name: picks-of-the-month
+    description: "On the 1st, shouts out last month's top Slack picker and their most-clicked story"
+    cron: "0 9 1 * *"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/shoutout"
+    method: POST
+    enabled: true

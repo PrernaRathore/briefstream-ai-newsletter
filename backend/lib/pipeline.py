@@ -12,11 +12,12 @@ from lib.dates import now_utc
 from lib.db import db
 from lib.personalize import generate_today_briefing, serialize_briefing
 from lib.render_email import render_briefing_email
+from lib.topics import TOPIC_SLUGS
 from emailer import send_email
 
 logger = logging.getLogger(__name__)
 
-STAGES = ["ingest", "classify", "dedupe", "score", "briefings", "send", "review"]
+STAGES = ["ingest", "classify", "dedupe", "score", "briefings", "send", "review", "picks", "shoutout"]
 ALL_STAGES = ["ingest", "classify", "dedupe", "score", "briefings"]
 
 
@@ -47,12 +48,12 @@ async def _log(run_id: str, line: str) -> None:
 _run_lock = asyncio.Lock()  # one pipeline run at a time (AI calls are serialized anyway)
 
 
-async def _execute_stages(run_id: str, stages: list[str]) -> None:
+async def _execute_stages(run_id: str, stages: list[str], base_url: str | None = None) -> None:
     async with _run_lock:
-        await _execute_stages_locked(run_id, stages)
+        await _execute_stages_locked(run_id, stages, base_url)
 
 
-async def _execute_stages_locked(run_id: str, stages: list[str]) -> None:
+async def _execute_stages_locked(run_id: str, stages: list[str], base_url: str | None = None) -> None:
     try:
         for stage in stages:
             await _log(run_id, f"stage start: {stage}")
@@ -64,18 +65,30 @@ async def _execute_stages_locked(run_id: str, stages: list[str]) -> None:
                 stats = await dedupe.run_dedupe()
             elif stage == "score":
                 stats = await scoring.run_score()
-                await maybe_generate_audit()
+                await maybe_generate_audit(base_url)
                 from lib.demo import ensure_demo_cohort
                 stats["demo_cohort"] = await ensure_demo_cohort()
             elif stage == "briefings":
                 stats = await run_briefings_stage()
             elif stage == "send":
-                stats = await run_send_stage()
+                stats = await run_send_stage(base_url)
             elif stage == "review":
-                stats = await run_weekly_review()
+                stats = await run_weekly_review(base_url)
+            elif stage == "picks":
+                from lib import slack
+                stats = await slack.post_picks(base_url)
+            elif stage == "shoutout":
+                from lib import slack
+                stats = await slack.post_month_shoutout(base_url)
             else:
                 stats = {"error": f"unknown stage {stage}"}
             await _log(run_id, f"stage done: {stage} -> {stats}")
+            if stage == "send" and (stats.get("failed") or stats.get("slack_failed")):
+                await _alert("Some briefings didn't go out", [
+                    f"{stats.get('failed', 0)} of {stats.get('candidates', 0)} emails failed to send",
+                    f"{stats.get('slack_failed', 0)} Slack DMs failed",
+                    "Failed emails stay queued and are retried on the next send run",
+                ], base_url)
             await _set_run(run_id, **{f"stats.{stage}": stats})
         await _set_run(run_id, status="complete", finished_at=now_utc())
         await _log(run_id, "run complete")
@@ -83,13 +96,27 @@ async def _execute_stages_locked(run_id: str, stages: list[str]) -> None:
         logger.exception("pipeline run failed")
         await _set_run(run_id, status="failed", error=str(exc), finished_at=now_utc())
         await _log(run_id, f"run FAILED: {exc}")
+        run = await db.pipeline_runs.find_one({"id": run_id}, {"_id": 0, "stage": 1, "trigger": 1})
+        await _alert("Pipeline run failed", [
+            f"Stages: `{(run or {}).get('stage')}` · trigger: {(run or {}).get('trigger')}",
+            f"Error: `{str(exc)[:400]}`",
+        ], base_url)
 
 
-async def start_run(stages: list[str], trigger: str = "admin") -> dict:
-    """Create a run document and execute it in the background. Returns the run doc."""
+async def _alert(title: str, lines: list[str], base_url: str | None) -> None:
+    from lib import slack
+    try:
+        await slack.post_alert(title, lines, base_url)
+    except Exception:  # alerts must never break a run
+        logger.exception("slack alert crashed")
+
+
+async def start_run(stages: list[str], trigger: str = "admin", base_url: str | None = None) -> dict:
+    """Create a run document and execute it in the background. Returns the run doc.
+    `base_url` is the public origin of the request that started the run; email links use it."""
     doc = _new_run_doc("+".join(stages), trigger)
     await db.pipeline_runs.insert_one(doc.copy())
-    asyncio.create_task(_execute_stages(doc["id"], stages))
+    asyncio.create_task(_execute_stages(doc["id"], stages, base_url))
     return {k: v for k, v in doc.items() if k != "_id"}
 
 
@@ -97,6 +124,14 @@ async def start_run(stages: list[str], trigger: str = "admin") -> dict:
 
 async def run_briefings_stage() -> dict:
     """Generate today's briefing for every onboarded, real (non-synthetic) user."""
+    from lib import slack
+    try:
+        boosts = await slack.collect_boosts()  # team reactions on Slack story picks
+    except Exception as exc:
+        logger.warning("slack boosts failed: %s", exc)
+        boosts = {"boosted": 0, "error": str(exc)}
+    from lib import hubspot
+    company_news = await hubspot.tag_company_news()  # never raises
     users = await db.users.find(
         {"synthetic": {"$ne": True}, "onboarding_complete": True}, {"_id": 0}
     ).to_list(500)
@@ -107,31 +142,67 @@ async def run_briefings_stage() -> dict:
             generated += 1
         else:
             skipped += 1
-    return {"generated": generated, "skipped": skipped, "eligible_users": len(users)}
+    return {"generated": generated, "skipped": skipped, "eligible_users": len(users), "team_boosts": boosts.get("boosted", 0),
+            "company_news": company_news.get("flagged", 0)}
 
 
-async def run_send_stage() -> dict:
+async def stories_for(brief: dict) -> list[dict]:
+    """The briefing's stories in order, each with its article (and a readable topic label)."""
+    article_ids = [s["article_id"] for s in brief.get("stories", [])]
+    docs = await db.articles.find({"id": {"$in": article_ids}}, {"_id": 0}).to_list(len(article_ids))
+    by_id = {d["id"]: d for d in docs}
+    stories = []
+    for s in sorted(brief.get("stories", []), key=lambda x: x.get("position") or 0):
+        a = by_id.get(s["article_id"])
+        if not a:
+            continue
+        a["topic_label"] = TOPIC_SLUGS.get(a.get("topic") or "", a.get("topic") or "")
+        stories.append({**s, "article": a})
+    return stories
+
+
+async def leaning_line(user: dict) -> str | None:
+    from lib.tuning import leaning_for
+    try:
+        return (await leaning_for(user))["sentence"]
+    except Exception as exc:  # the explainer must never block delivery
+        logger.warning("leaning line failed for %s: %s", user["user_id"], exc)
+        return None
+
+
+async def slack_deliver(user: dict, brief: dict, stories: list[dict], lean_line: str | None, base_url: str | None) -> bool:
+    """DM the briefing to a reader who opted in. Records the outcome on the briefing + user; never raises."""
+    from lib import slack
+    from lib.render_email import _app_url
+    try:
+        await slack.dm_briefing(user, brief, stories, lean_line, base_url or _app_url())
+        await db.briefings.update_one({"id": brief["id"]}, {"$set": {"slack_sent_at": now_utc()}})
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"slack_dm.last_sent_at": now_utc(), "slack_dm.last_error": None}})
+        return True
+    except Exception as exc:
+        logger.warning("slack DM failed for %s: %s", user["user_id"], exc)
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"slack_dm.last_error": str(exc)}})
+        return False
+
+
+async def run_send_stage(base_url: str | None = None) -> dict:
     """Render and send every generated-but-unsent briefing for today."""
     date_iso = now_utc().strftime("%Y-%m-%d")
     briefs = await db.briefings.find(
         {"date": date_iso, "status": "generated", "synthetic": {"$ne": True}}, {"_id": 0}
     ).to_list(200)
-    sent, failed = 0, 0
+    sent, failed, slack_sent, slack_failed = 0, 0, 0, 0
+    from lib.spotlight import active as active_spotlight
+    spot = await active_spotlight()
     for brief in briefs:
         user = await db.users.find_one({"user_id": brief["user_id"]}, {"_id": 0})
         if not user or not user.get("email") or user.get("synthetic"):
             continue
-        article_ids = [s["article_id"] for s in brief.get("stories", [])]
-        docs = await db.articles.find({"id": {"$in": article_ids}}, {"_id": 0}).to_list(len(article_ids))
-        by_id = {d["id"]: d for d in docs}
-        stories = []
-        for s in sorted(brief.get("stories", []), key=lambda x: x.get("position") or 0):
-            a = by_id.get(s["article_id"])
-            if not a:
-                continue
-            a["topic_label"] = a.get("topic") or ""
-            stories.append({**s, "article": a})
-        html = render_briefing_email(brief, stories)
+        stories = await stories_for(brief)
+        lean_line = await leaning_line(user)
+        in_brief = spot and spot["article_id"] in {s["article_id"] for s in brief.get("stories", [])}
+        html = render_briefing_email(brief, stories, leaning=lean_line, app_url=base_url,
+                                     spotlight=None if (not spot or in_brief) else spot["article"])
         try:
             await send_email(
                 to=[user["email"]],
@@ -146,13 +217,18 @@ async def run_send_stage() -> dict:
         except Exception as exc:
             failed += 1
             logger.warning("send failed for %s: %s", user["email"], exc)
+        if (user.get("slack_dm") or {}).get("enabled") and not brief.get("slack_sent_at"):
+            if await slack_deliver(user, brief, stories, lean_line, base_url):
+                slack_sent += 1
+            else:
+                slack_failed += 1
         await asyncio.sleep(1.5)  # stay well inside the per-app send rate limit
-    return {"sent": sent, "failed": failed, "candidates": len(briefs)}
+    return {"sent": sent, "failed": failed, "slack_sent": slack_sent, "slack_failed": slack_failed, "candidates": len(briefs)}
 
 
 # --------------------------------------------------------------------- audit
 
-async def maybe_generate_audit() -> dict | None:
+async def maybe_generate_audit(base_url: str | None = None) -> dict | None:
     """Generate today's AI audit once: pipeline stats + flagged quality risks."""
     date_iso = now_utc().strftime("%Y-%m-%d")
     existing = await db.audits.find_one({"date": date_iso}, {"_id": 0})
@@ -179,12 +255,20 @@ async def maybe_generate_audit() -> dict | None:
     doc = {"id": str(uuid.uuid4()), "date": date_iso, "stats": stats,
            "narrative": narrative, "created_at": now_utc()}
     await db.audits.insert_one(doc.copy())
+    flags = []
+    if paywalled_misses:
+        flags.append(f"{paywalled_misses} high-importance paywalled stories fell below the threshold")
+    if opinion_over:
+        flags.append(f"{opinion_over} opinion pieces passed the threshold")
+    if flags:
+        await _alert(f"Daily AI audit flagged {len(flags)} issue{'s' if len(flags) > 1 else ''}",
+                     flags + [f"Audit: {narrative[:600]}"], base_url)
     return doc
 
 
 # --------------------------------------------------------------- weekly review
 
-async def run_weekly_review() -> dict:
+async def run_weekly_review(base_url: str | None = None) -> dict:
     """Segment CTRs over the last 14 days + LLM recommendation, stored as an insight."""
     since = now_utc() - timedelta(days=14)
     briefs = await db.briefings.find({"sent_at": {"$gte": since}}, {"_id": 0}).to_list(2000)
@@ -237,6 +321,8 @@ async def run_weekly_review() -> dict:
         "top_topics": dict(sorted(ctr_by_topic.items(), key=lambda kv: -kv[1])[:8]),
         "bottom_topics": dict(sorted(ctr_by_topic.items(), key=lambda kv: kv[1])[:8]),
     }
+    from lib.tuning import tune_weights
+    stats["weight_tuning"] = await tune_weights()
     narrative = await weekly_review_narrative(stats)
     doc = {
         "id": str(uuid.uuid4()),
@@ -246,7 +332,13 @@ async def run_weekly_review() -> dict:
         "created_at": now_utc(),
     }
     await db.insights.insert_one(doc.copy())
-    return {"insight": narrative[:120], "stats": stats}
+    from lib import slack
+    slack_result = await slack.post_digest(doc, base_url)  # never raises; outcome recorded
+    from lib import sheets
+    sheets_result = await sheets.auto_sync()  # never raises
+    from lib import hubspot
+    crm_result = await hubspot.auto_log_engagement()  # never raises
+    return {"insight": narrative[:120], "stats": stats, "slack": slack_result, "sheets": sheets_result, "hubspot": crm_result}
 
 
 # ------------------------------------------------------------------ analytics

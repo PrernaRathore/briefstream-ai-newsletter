@@ -1,15 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ArrowRight } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ArrowRight, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { apiPatch } from "@/lib/api";
+import { apiGet, apiPatch } from "@/lib/api";
 import { useMe, useTaxonomy } from "@/lib/hooks";
-import type { Option, Profile, ProfileUpdate, Topic } from "@/lib/types";
+import type { CrmSuggestion, Option, Profile, ProfileUpdate, Topic } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function TopicMesh({ topics, selected, onToggle }: { topics: Topic[]; selected: string[]; onToggle: (slug: string) => void }) {
@@ -80,6 +80,19 @@ function OnboardingForm({ me }: { me: Profile }) {
   const [seniority, setSeniority] = useState(me.seniority ?? "");
   const [topics, setTopics] = useState<string[]>(me.topics ?? []);
   const [keywords, setKeywords] = useState((me.keywords ?? []).join(", "));
+  const crm = useQuery({ queryKey: ["crm-suggestion"], queryFn: () => apiGet<CrmSuggestion>("/me/crm-suggestion"), staleTime: Infinity });
+  const [prefilled, setPrefilled] = useState<string[]>([]);
+  useEffect(() => {
+    const c = crm.data;
+    if (!c?.found) return;
+    const filled: string[] = [];
+    // Only fill what the reader hasn't chosen yet; they can change everything.
+    if (c.industry) setIndustry((v) => (v ? v : (filled.push("industry"), c.industry ?? "")));
+    if (c.job_role) setJobRole((v) => (v ? v : (filled.push("role"), c.job_role ?? "")));
+    if (c.seniority) setSeniority((v) => (v ? v : (filled.push("seniority"), c.seniority ?? "")));
+    if (c.topics.length) setTopics((t) => (t.length ? t : (filled.push("starter topics"), c.topics)));
+    setPrefilled([...new Set(filled)]);
+  }, [crm.data]);
 
   const save = useMutation({
     mutationFn: (body: ProfileUpdate) => apiPatch<Profile>("/me", body),
@@ -103,7 +116,17 @@ function OnboardingForm({ me }: { me: Profile }) {
         Your role and industry seed the first briefings; what you read teaches the engine the rest.
       </p>
 
-      <section className="mt-10 grid gap-5 rounded-md border border-border bg-white p-6 sm:grid-cols-3">
+      {crm.data?.found && (
+        <div className="mt-8 flex items-start gap-3 rounded-md border border-terracotta/30 bg-terracotta/5 p-4 text-sm animate-in fade-in slide-in-from-top-1" data-testid="crm-prefill-banner">
+          <Sparkles className="mt-0.5 size-4 shrink-0 text-terracotta" />
+          <p>
+            We filled this in from your company's CRM record
+            {crm.data.jobtitle ? <> (<span className="font-medium">{crm.data.jobtitle}</span>{crm.data.company ? ` at ${crm.data.company}` : ""})</> : crm.data.company ? ` at ${crm.data.company}` : ""}.
+            {" "}Change anything that's off, then build your briefing.
+          </p>
+        </div>
+      )}
+      <section className="mt-10 grid gap-5 rounded-md border border-border bg-white p-6 sm:grid-cols-3" data-prefilled={prefilled.join(",")}>
         <OptionSelect id="industry" label="Your company's industry" value={industry} options={tax?.industries ?? []} onChange={setIndustry} />
         <OptionSelect id="job-role" label="Your role" value={jobRole} options={tax?.job_roles ?? []} onChange={setJobRole} />
         <OptionSelect id="seniority" label="Seniority" value={seniority} options={tax?.seniority ?? []} onChange={setSeniority} />

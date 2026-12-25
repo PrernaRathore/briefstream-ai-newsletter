@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Mail } from "lucide-react";
+import { ArrowUpRight, Hash, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiGet, apiPatch } from "@/lib/api";
-import { formatDateLong, pct, useMe, useTaxonomy } from "@/lib/hooks";
-import type { BriefingRef, MeStats, Profile, ProfileUpdate } from "@/lib/types";
+import { ApiError, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
+import { formatDateLong, pct, timeAgo, useMe, useTaxonomy } from "@/lib/hooks";
+import type { BriefingRef, MeStats, Profile, ProfileUpdate, ReaderSlack } from "@/lib/types";
 import { OptionSelect, TopicMesh } from "@/pages/Onboarding";
 
 export function Archive() {
@@ -40,6 +40,53 @@ export function Archive() {
         ))}
       </div>
     </div>
+  );
+}
+
+function errMsg(e: unknown): string {
+  const d = e instanceof ApiError ? (e.body as { detail?: unknown } | null)?.detail : null;
+  return typeof d === "string" ? d : "Something went wrong";
+}
+
+function SlackDelivery() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["me-slack"], queryFn: () => apiGet<ReaderSlack>("/me/slack") });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) => apiPut<ReaderSlack>("/me/slack", { enabled }),
+    onSuccess: (r) => { qc.setQueryData(["me-slack"], r); toast.success(r.enabled ? "Your briefing will also arrive as a Slack DM at 6:30 UTC" : "Slack delivery turned off"); },
+    onError: (e) => toast.error(errMsg(e)),
+  });
+  const send = useMutation({
+    mutationFn: () => apiPost<{ date: string }>("/me/slack/send", {}),
+    onSuccess: (r) => { toast.success(`Sent your ${r.date} briefing to Slack`); void qc.invalidateQueries({ queryKey: ["me-slack"] }); },
+    onError: (e) => { toast.error(errMsg(e)); void qc.invalidateQueries({ queryKey: ["me-slack"] }); },
+  });
+  const s = q.data;
+  if (!s?.available) return null;
+  return (
+    <section className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-md border border-border bg-white p-6" data-testid="slack-delivery">
+      <div className="max-w-xl">
+        <p className="inline-flex items-center gap-2 font-heading text-xl font-semibold"><Hash className="size-4 text-terracotta" /> Get it in Slack too</p>
+        <p className="mt-1 text-sm text-muted-foreground" data-testid="slack-delivery-status">
+          {s.enabled
+            ? <>Your eight stories arrive as a DM in <span className="font-medium text-foreground">{s.team}</span> at 6:30 UTC, alongside the email.</>
+            : <>Receive the 6:30 briefing as a Slack DM in <span className="font-medium text-foreground">{s.team}</span>. We match your sign-in email to a Slack member.</>}
+          {s.last_sent_at && <> Last sent {timeAgo(s.last_sent_at)}.</>}
+        </p>
+        {s.enabled && s.last_error && <p className="mt-1 text-xs text-red-600" data-testid="slack-delivery-error">Last attempt failed: {s.last_error}</p>}
+      </div>
+      <div className="flex gap-2">
+        {s.enabled && (
+          <Button variant="outline" disabled={send.isPending} onClick={() => send.mutate()} data-testid="btn-slack-send-now">
+            {send.isPending ? "Sending…" : "Send latest now"}
+          </Button>
+        )}
+        <Button variant={s.enabled ? "outline" : "default"} disabled={toggle.isPending} onClick={() => toggle.mutate(!s.enabled)}
+          className="transition-transform active:scale-[0.98]" data-testid="btn-toggle-slack-delivery">
+          {toggle.isPending ? "Checking…" : s.enabled ? "Turn off" : "Turn on Slack delivery"}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -112,6 +159,8 @@ function SettingsForm({ me }: { me: Profile }) {
         <Label htmlFor="keywords">Watch keywords</Label>
         <Input id="keywords" value={keywords} onChange={(e) => setKeywords(e.target.value)} className="bg-white" data-testid="input-keywords" />
       </section>
+
+      <SlackDelivery />
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-6">
         <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">

@@ -86,3 +86,10 @@ android-sdk/
 
 # overlay black-box crash/user-report dumps — session data, never history
 **/.emergent/recordings/
+
+# Local secrets and test-only helpers (never publish)
+.env
+**/.env
+!**/.env.example
+memory/clerk_helpers.py
+.screenshots/

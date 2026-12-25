@@ -92,9 +92,10 @@ async def _fetch_one(url: str, source: str) -> list[dict]:
     return await run_in_threadpool(_parse_feed, content, source)
 
 
-async def fetch_rss() -> tuple[list[dict], int, int]:
-    """Fetch all feeds concurrently; returns (docs, feeds_ok, feeds_failed)."""
-    tasks = [_fetch_one(url, source) for url, source in FEEDS]
+async def fetch_rss(extra: list[tuple[str, str]] | None = None) -> tuple[list[dict], int, int]:
+    """Fetch all feeds (built-in + team source ideas) concurrently; returns (docs, feeds_ok, feeds_failed)."""
+    builtin = {u for u, _ in FEEDS}
+    tasks = [_fetch_one(url, source) for url, source in FEEDS + [e for e in (extra or []) if e[0] not in builtin]]
     results = await asyncio.gather(*tasks, return_exceptions=True)
     docs: list[dict] = []
     ok = failed = 0
@@ -172,7 +173,14 @@ async def top_up_from_seed(limit: int = 3) -> int:
 
 async def run_ingest() -> dict:
     """One ingest cycle: live RSS + seed top-up. Returns stats for the run log."""
-    docs, feeds_ok, feeds_failed = await fetch_rss()
+    from lib.sheets import sync_source_ideas
+    from lib.sheets import auto_decide_trials
+    try:
+        await auto_decide_trials()  # keep/drop source trials whose week is up (posts to Slack)
+    except Exception as exc:
+        logger.warning("auto trial decisions failed: %s", exc)
+    extra = await sync_source_ideas()  # team-suggested feeds from the analytics sheet; never raises
+    docs, feeds_ok, feeds_failed = await fetch_rss(extra)
     live_inserted = await insert_articles(docs)
     top_up = 0
     if live_inserted < 12:
@@ -180,6 +188,7 @@ async def run_ingest() -> dict:
     stats = {
         "feeds_ok": feeds_ok,
         "feeds_failed": feeds_failed,
+        "team_sources": len(extra),
         "fetched_live": len(docs),
         "inserted_live": live_inserted,
         "inserted_seed_topup": top_up,

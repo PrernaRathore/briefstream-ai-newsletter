@@ -31,5 +31,5 @@ python-multipart>=0.0.9
 jq>=1.6.0
 typer>=0.9.0
 emergentintegrations==0.2.2
-feedparser==14.0.0
+feedparser==6.0.14
 typesafe-sdk==0.7.1

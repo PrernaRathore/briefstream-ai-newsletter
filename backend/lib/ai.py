@@ -230,8 +230,10 @@ async def audit_narrative(stats: dict) -> str:
 async def weekly_review_narrative(stats: dict) -> str:
     prompt = (
         "Write the weekly personalisation review, 3-4 sentences: compare click-through across reader segments, "
-        "name the strongest and weakest topic groups, and give one concrete weight-adjustment recommendation "
-        "for the coming week.\n\n"
+        "name the strongest and weakest topic groups, then report the automatic weight adjustments that were "
+        "just applied (weight_tuning.top_adjustments: segment, topic group, from -> to, observed click rate) and "
+        "the projected CTR change for the most-improved segment (weight_tuning.top_projections: ctr -> projected_ctr). "
+        "Click rates are clicks per story slot; write them as percentages with one decimal.\n\n"
         f"Weekly stats: {json.dumps(stats)}\n\n"
         "Reply with ONLY the review paragraph text."
     )
@@ -246,3 +248,23 @@ async def weekly_review_narrative(stats: dict) -> str:
             f"{stats.get('best_segment', 'n/a')}; weakest: {stats.get('worst_segment', 'n/a')}. "
             "(LLM narrative unavailable — rule-based fallback.)"
         )
+
+
+async def monthly_summary_narrative(stats: dict) -> str:
+    prompt = (
+        "Write a monthly summary for a personalised-newsletter team, 4-5 sentences: compare reader segments "
+        "(by seniority) across the last four weeks using segments.{first, latest, avg, change}, name the best and "
+        "worst segments and the biggest mover, note the overall average CTR, and say what the topic weight changes "
+        "(weight_changes) suggest the team should watch next month. Click rates are clicks per story slot; write them "
+        "as percentages with one decimal.\n\n"
+        f"Four-week stats: {json.dumps(stats, default=str)}\n\nReply with ONLY the summary paragraph."
+    )
+    try:
+        async with _ai_lock:
+            chat = new_chat("review-monthly", "You write terse monthly performance summaries for a personalisation engine.")
+            return (await chat.send_message(UserMessage(text=prompt))).strip()
+    except Exception as exc:
+        logger.warning("monthly_summary_narrative failed: %s", exc)
+        return (f"Over {stats.get('weekly_reviews', 0)} weekly reviews, CTR averaged {stats.get('avg_overall_ctr', 0):.1%}. "
+                f"Best segment: {stats.get('best_segment')}; weakest: {stats.get('worst_segment')}; biggest mover: "
+                f"{stats.get('biggest_mover')}. (AI summary unavailable — rule-based fallback.)")

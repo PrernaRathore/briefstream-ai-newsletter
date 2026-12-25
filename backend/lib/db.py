@@ -36,6 +36,12 @@ INDEXES: dict[str, list[IndexModel]] = {
                       IndexModel([("started_at", DESCENDING)], name="started_desc")],
     "audits": [IndexModel([("date", ASCENDING)], name="date", unique=True)],
     "insights": [IndexModel([("created_at", DESCENDING)], name="created_desc")],
+    "segment_weights": [IndexModel([("segment", ASCENDING), ("topic_group", ASCENDING)], name="seg_group", unique=True)],
+    "weight_history": [IndexModel([("segment", ASCENDING), ("at", ASCENDING)], name="seg_at")],
+    "weight_events": [IndexModel([("segment", ASCENDING), ("at", ASCENDING)], name="seg_at")],
+    "spotlights": [IndexModel([("active", ASCENDING), ("featured_at", DESCENDING)], name="active_at")],
+    "app_settings": [IndexModel([("key", ASCENDING)], name="key", unique=True)],
+    "segment_stats": [IndexModel([("segment", ASCENDING)], name="segment", unique=True)],
     "cron_deliveries": [IndexModel([("run_id", ASCENDING)], name="run_id", unique=True)],
 }
 

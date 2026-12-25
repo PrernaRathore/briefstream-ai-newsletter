@@ -1,16 +1,18 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertCircle, CheckCircle2, Cpu, Filter, Layers, Play, RefreshCw, Send, Sparkles, Users } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { AlertCircle, ArrowDown, ArrowUp, ArrowUpRight, History, CheckCircle2, Cpu, Filter, Layers, Lock, LockOpen, Minus, RotateCcw, Play, RefreshCw, Send, SlidersHorizontal, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrgencyBadge } from "@/components/StoryCard";
+import { HistoryDialog, HubSpotPanel, SheetsPanel, SlackPanel, SpotlightPanel } from "@/components/AdminExtras";
 import { ApiError, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { pct, timeAgo, useMe } from "@/lib/hooks";
-import type { AdminOverview, Article, Run, UserAdmin } from "@/lib/types";
+import type { AdminOverview, Article, FeedbackInsights, Run, SegmentWeights, TopicDrill, UserAdmin, WeightsOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PIPELINE = [
@@ -39,7 +41,10 @@ function RunPanel({ runId }: { runId: string }) {
   });
   const qc = useQueryClient();
   const run = q.data;
-  if (run && run.status !== "running") void qc.invalidateQueries({ queryKey: ["admin-overview"] });
+  if (run && run.status !== "running") {
+    void qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    void qc.invalidateQueries({ queryKey: ["admin-weights"] });
+  }
   return (
     <div className="rounded-md border border-[#1E242E] bg-[#0B0D10] p-4 font-mono text-[11px] leading-relaxed text-[#8B95A2]" data-testid="run-log">
       <div className="mb-2 flex items-center gap-2 text-[#F1F3F5]">
@@ -129,6 +134,151 @@ function PipelineSection({ data }: { data: AdminOverview }) {
 
 const chartTooltip = { contentStyle: { background: "#161A20", border: "1px solid #262C36", borderRadius: 6, color: "#F1F3F5", fontSize: 12 } };
 
+function VoteSplit({ more, less }: { more: number; less: number }) {
+  const total = Math.max(more + less, 1);
+  return (
+    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+      <span className="w-5 text-right font-mono text-[11px] text-red-400">{less}</span>
+      <div className="flex h-1.5 w-12 overflow-hidden rounded-full bg-[#1E242E] sm:w-28">
+        <div className="bg-[#E2735A]" style={{ width: `${(less / total) * 100}%` }} />
+        <div className="bg-[#4FA383]" style={{ width: `${(more / total) * 100}%` }} />
+      </div>
+      <span className="w-5 font-mono text-[11px] text-green-400">{more}</span>
+    </div>
+  );
+}
+
+function TopicDrillDialog({ topic, days, onClose }: { topic: string | null; days: number; onClose: () => void }) {
+  const q = useQuery({
+    queryKey: ["admin-feedback-drill", topic, days],
+    queryFn: () => apiGet<TopicDrill>(`/admin/feedback/${encodeURIComponent(topic ?? "")}?days=${days}`),
+    enabled: topic !== null,
+  });
+  const d = q.data;
+  return (
+    <Dialog open={topic !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="dark max-h-[85svh] overflow-y-auto border border-[#262C36] bg-[#161A20] text-[#F1F3F5] sm:max-w-2xl" data-testid="drill-dialog">
+        <DialogHeader>
+          <DialogTitle className="pr-8" data-testid="drill-title">{d?.topic_label ?? "Loading…"}</DialogTitle>
+          <DialogDescription data-testid="drill-summary">
+            {d ? `${d.more} "more" and ${d.less} "less" votes from real readers in the last ${d.days} days.` : "Fetching votes…"}
+          </DialogDescription>
+        </DialogHeader>
+        {q.isError && <p className="text-sm text-red-400">Couldn't load this topic.</p>}
+        {d && (
+          <div className="space-y-6">
+            <section>
+              <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B95A2]">Stories that got votes</p>
+              <ul className="divide-y divide-[#1E242E] rounded-md border border-[#1E242E]" data-testid="drill-stories">
+                {d.stories.map((st) => (
+                  <li key={st.article_id} className="flex items-center gap-3 p-3" data-testid="drill-story-row">
+                    <div className="min-w-0 flex-1">
+                      <a href={st.url} target="_blank" rel="noopener noreferrer" className="group inline-flex items-start gap-1 text-sm leading-snug text-[#F1F3F5] hover:text-terracotta">
+                        {st.title}<ArrowUpRight className="mt-0.5 size-3.5 shrink-0 opacity-50 group-hover:opacity-100" />
+                      </a>
+                      <p className="mt-0.5 text-xs text-[#8B95A2]">{st.source}</p>
+                    </div>
+                    <VoteSplit more={st.more} less={st.less} />
+                  </li>
+                ))}
+                {d.stories.length === 0 && <li className="p-3 text-sm text-[#8B95A2]">No votes in this period.</li>}
+              </ul>
+            </section>
+            <section>
+              <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B95A2]">Who voted (seniority · industry)</p>
+              <ul className="space-y-2" data-testid="drill-segments">
+                {d.segments.map((sg) => (
+                  <li key={sg.segment} className="flex items-center justify-between gap-3 text-sm" data-testid="drill-segment-row">
+                    <span className="text-[#F1F3F5]">{sg.label}</span>
+                    <VoteSplit more={sg.more} less={sg.less} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FeedbackChart() {
+  const [days, setDays] = useState(30);
+  const [drill, setDrill] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ["admin-feedback", days], queryFn: () => apiGet<FeedbackInsights>(`/admin/feedback?days=${days}`) });
+  const d = q.data;
+  const rows = (d?.topics ?? []).map((t) => ({ slug: t.topic, topic: t.topic_label, more: t.more, less: -t.less }));
+  const openRow = (_: unknown, i: number) => rows[i] && setDrill(rows[i].slug);
+  const ts = d?.topics ?? [];
+  // Deterministic picks: biggest net, then most votes on that side, then alphabetical.
+  const asked = [...ts].filter((t) => t.net > 0).sort((a, b) => b.net - a.net || b.more - a.more || a.topic_label.localeCompare(b.topic_label))[0];
+  const muted = [...ts].filter((t) => t.net < 0).sort((a, b) => a.net - b.net || b.less - a.less || a.topic_label.localeCompare(b.topic_label))[0];
+  const span = Math.max(1, ...ts.map((t) => Math.max(t.more, t.less)));
+  const step = Math.max(1, Math.ceil(span / 3));
+  const ticks = Array.from({ length: 2 * Math.ceil(span / step) + 1 }, (_, i) => (i - Math.ceil(span / step)) * step);
+  return (
+    <div className="rounded-md border border-[#1E242E] bg-console p-5 lg:col-span-2" data-testid="chart-feedback">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B95A2]">What readers ask for</p>
+          <p className="mt-1 text-sm text-[#F1F3F5]">"More of this" vs "less of this" votes per topic, from the app and email</p>
+        </div>
+        <div className="flex rounded-md border border-[#262C36] p-0.5" data-testid="feedback-period">
+          {[7, 30, 90].map((n) => (
+            <button key={n} type="button" onClick={() => setDays(n)}
+              className={cn("rounded px-2.5 py-1 font-mono text-xs transition-colors", days === n ? "bg-[#1E242E] text-[#F1F3F5]" : "text-[#8B95A2] hover:text-[#F1F3F5]")}
+              data-testid={`feedback-period-${n}`}>
+              {n}d
+            </button>
+          ))}
+        </div>
+      </div>
+      {d && (
+        <p className="mt-3 text-xs text-[#8B95A2]" data-testid="feedback-summary">
+          <span className="text-[#F1F3F5]">{d.total_votes}</span> votes from <span className="text-[#F1F3F5]">{d.voters}</span> readers
+          {" · "}{d.from_email} by email, {d.from_app} in app
+          {asked && <> · most requested <span className="text-green-400">{asked.topic_label}</span></>}
+          {muted && <> · most muted <span className="text-red-400">{muted.topic_label}</span></>}
+        </p>
+      )}
+      {q.isPending && <p className="mt-4 text-sm text-[#8B95A2]">Loading votes…</p>}
+      {d && rows.length === 0 && (
+        <p className="mt-4 rounded border border-dashed border-[#262C36] p-6 text-center text-sm text-[#8B95A2]" data-testid="feedback-empty">
+          No reader votes in the last {days} days yet. They appear here as readers tap "more / less of this" in the app or their morning email.
+        </p>
+      )}
+      {rows.length > 0 && (
+        <div className="mt-4" style={{ height: Math.max(140, rows.length * 34 + 40) }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={rows} layout="vertical" stackOffset="sign" margin={{ left: 20, right: 16 }}>
+              <CartesianGrid stroke="#1E242E" horizontal={false} />
+              <XAxis type="number" domain={[ticks[0], ticks[ticks.length - 1]]} ticks={ticks} allowDecimals={false} tick={{ fill: "#8B95A2", fontSize: 11 }} tickFormatter={(v: number) => String(Math.abs(v))} axisLine={false} tickLine={false} />
+              <YAxis type="category" dataKey="topic" width={150} tick={{ fill: "#8B95A2", fontSize: 11 }} axisLine={false} tickLine={false} />
+              <ReferenceLine x={0} stroke="#8B95A2" />
+              <Tooltip {...chartTooltip} cursor={{ fill: "#1E242E" }} formatter={(v: number, name: string) => [Math.abs(v), name]} />
+              <Bar dataKey="more" name="More of this" stackId="v" fill="#4FA383" radius={[0, 3, 3, 0]} cursor="pointer" onClick={openRow} />
+              <Bar dataKey="less" name="Less of this" stackId="v" fill="#E2735A" radius={[3, 0, 0, 3]} cursor="pointer" onClick={openRow} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      {rows.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="drill-topic-buttons">
+          <span className="mr-1 text-xs text-[#8B95A2]">Click a bar or pick a topic to drill in:</span>
+          {rows.map((r) => (
+            <button key={r.slug} type="button" onClick={() => setDrill(r.slug)}
+              className="rounded-full border border-[#262C36] px-2.5 py-0.5 text-xs text-[#8B95A2] transition-colors duration-150 hover:border-[#8B95A2] hover:text-[#F1F3F5]"
+              data-testid={`drill-topic-${r.slug}`}>
+              {r.topic}
+            </button>
+          ))}
+        </div>
+      )}
+      <TopicDrillDialog topic={drill} days={days} onClose={() => setDrill(null)} />
+    </div>
+  );
+}
+
 function Analytics({ data }: { data: AdminOverview }) {
   const ab = Object.entries(data.ab_test).sort(([a], [b]) => a.localeCompare(b)).map(([v, s]) => ({
     variant: v === "a" ? "A · lead headline" : "B · count + role", open: +(s.open_rate * 100).toFixed(1), ctr: +(s.ctr * 100).toFixed(1), sends: s.sends,
@@ -195,8 +345,9 @@ function Analytics({ data }: { data: AdminOverview }) {
           </div>
         </div>
       </div>
+      <FeedbackChart />
       <p className="text-xs text-[#8B95A2] lg:col-span-2" data-testid="demo-cohort-note">
-        Engagement figures include a SIMULATED demo cohort of {data.overview.demo_cohort} synthetic readers (modelled opens/clicks, never emailed) until real subscriber history accumulates.
+        Engagement figures (except reader votes, which are real only) include a SIMULATED demo cohort of {data.overview.demo_cohort} synthetic readers (modelled opens/clicks, never emailed) until real subscriber history accumulates.
       </p>
     </div>
   );
@@ -301,6 +452,169 @@ function UsersTable() {
   );
 }
 
+function WeightsPanel() {
+  const [level, setLevel] = useState<"segment" | "seniority">("segment");
+  const [runId, setRunId] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ["admin-weights"], queryFn: () => apiGet<WeightsOut>("/admin/weights") });
+  const tune = useMutation({
+    mutationFn: () => apiPost<Run>("/admin/runs", { stage: "review" }),
+    onSuccess: (r) => {
+      setRunId(r.id);
+      toast.success("Weekly review and weight tuning started");
+    },
+    onError: () => toast.error("Couldn't start tuning"),
+  });
+  const qc = useQueryClient();
+  const [resetTarget, setResetTarget] = useState<SegmentWeights | null>(null);
+  const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const seg = (key: string) => encodeURIComponent(key);
+  const lock = useMutation({
+    mutationFn: ({ key, locked }: { key: string; locked: boolean }) => apiPatch(`/admin/weights/${seg(key)}/lock`, { locked }),
+    onSuccess: (_d, v) => {
+      toast.success(v.locked ? "Segment locked: weekly tuning will skip it" : "Segment unlocked: tuning resumes next Monday");
+      void qc.invalidateQueries({ queryKey: ["admin-weights"] });
+    },
+    onError: () => toast.error("Couldn't change the lock"),
+  });
+  const reset = useMutation({
+    mutationFn: (key: string) => apiPost(`/admin/weights/${seg(key)}/reset`, {}),
+    onSuccess: () => {
+      toast.success("Weights reset to 1.0×");
+      setResetTarget(null);
+      void qc.invalidateQueries({ queryKey: ["admin-weights"] });
+    },
+    onError: () => toast.error("Couldn't reset the weights"),
+  });
+  const segs = (q.data?.segments ?? []).filter((s) => s.level === level);
+  return (
+    <div className="space-y-4" data-testid="weights-panel">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-[#8B95A2]">
+          Every Monday the weekly review compares each segment's click rate per topic group with its average and moves
+          the weight halfway toward that lift, bent up to ±30% by readers' "more / less" votes (range 0.5×–2.0×, min 30 story slots). Tomorrow's briefings use the new weights.
+          Lock a segment to freeze it, or reset it to 1.0× if a week's changes look wrong.
+          {q.data?.updated_at && <span className="text-[#F1F3F5]"> Last tuned {timeAgo(q.data.updated_at)}.</span>}
+        </p>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-md border border-[#262C36] p-0.5" data-testid="weights-level-toggle">
+            {(["segment", "seniority"] as const).map((l) => (
+              <button key={l} type="button" onClick={() => setLevel(l)}
+                className={cn("rounded px-2.5 py-1 text-xs transition-colors", level === l ? "bg-[#1E242E] text-[#F1F3F5]" : "text-[#8B95A2] hover:text-[#F1F3F5]")}
+                data-testid={`weights-level-${l}`}>
+                {l === "segment" ? "Seniority × industry" : "Seniority-wide"}
+              </button>
+            ))}
+          </div>
+          <Button size="sm" disabled={tune.isPending} onClick={() => tune.mutate()} className="gap-1.5 bg-terracotta text-white hover:bg-[#B3402A]" data-testid="btn-run-tuning">
+            <SlidersHorizontal className="size-3.5" /> Run tuning now
+          </Button>
+        </div>
+      </div>
+      {runId && <RunPanel runId={runId} />}
+      {q.isPending && <p className="text-sm text-[#8B95A2]">Loading weights…</p>}
+      {q.data && segs.length === 0 && (
+        <p className="rounded-md border border-[#1E242E] bg-console p-6 text-sm text-[#8B95A2]" data-testid="weights-empty">
+          No tuned weights at this level yet. Run tuning once there are at least 30 sent story slots per segment.
+        </p>
+      )}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {segs.map((s) => {
+          const lift = s.projected_ctr - s.ctr;
+          return (
+            <div key={s.segment} className={cn("rounded-md border bg-console p-5 transition-colors duration-200", s.locked ? "border-amber-500/40" : "border-[#1E242E] hover:border-[#262C36]")} data-testid={`segment-card-${s.segment}`}>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-sm font-semibold text-[#F1F3F5]">
+                  {s.label}
+                  {s.locked && (
+                    <span className="ml-2 inline-flex items-center gap-1 rounded-sm bg-amber-500/15 px-1.5 py-0.5 align-middle font-mono text-[10px] uppercase tracking-[0.08em] text-amber-400" data-testid="segment-locked-badge">
+                      <Lock className="size-3" /> Locked
+                    </span>
+                  )}
+                </p>
+                <div className="flex shrink-0 gap-1">
+                  <button type="button" disabled={lock.isPending} onClick={() => lock.mutate({ key: s.segment, locked: !s.locked })}
+                    className={cn("rounded-sm border p-1.5 transition-[background-color,color,transform] duration-150 active:scale-95 disabled:opacity-50",
+                      s.locked ? "border-amber-500/40 text-amber-400 hover:bg-amber-500/10" : "border-[#262C36] text-[#8B95A2] hover:bg-[#1E242E] hover:text-[#F1F3F5]")}
+                    aria-label={s.locked ? "Unlock segment" : "Lock segment"} title={s.locked ? "Unlock: let weekly tuning change these weights again" : "Lock: freeze these weights"}
+                    data-testid="btn-segment-lock">
+                    {s.locked ? <LockOpen className="size-3.5" /> : <Lock className="size-3.5" />}
+                  </button>
+                  <button type="button" onClick={() => setHistoryFor(s.segment)}
+                    className="rounded-sm border border-[#262C36] p-1.5 text-[#8B95A2] transition-[background-color,color,transform] duration-150 hover:bg-[#1E242E] hover:text-[#F1F3F5] active:scale-95"
+                    aria-label="Tuning history" title="Week-by-week weights and click rate" data-testid="btn-segment-history">
+                    <History className="size-3.5" />
+                  </button>
+                  <button type="button" onClick={() => setResetTarget(s)}
+                    className="rounded-sm border border-[#262C36] p-1.5 text-[#8B95A2] transition-[background-color,color,transform] duration-150 hover:bg-[#1E242E] hover:text-[#F1F3F5] active:scale-95"
+                    aria-label="Reset weights to 1.0" title="Reset every weight in this segment to 1.0×" data-testid="btn-segment-reset">
+                    <RotateCcw className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+              <p className="mt-1 font-mono text-[11px] text-[#8B95A2]" data-testid="segment-projection">
+                {s.slots} slots · click rate {pct(s.ctr)} → <span className={lift >= 0 ? "text-green-400" : "text-red-400"}>{pct(s.projected_ctr)} projected</span>
+              </p>
+              <div className="mt-4 space-y-2.5">
+                {s.weights.map((w) => {
+                  const d = w.weight - w.prev_weight;
+                  const Icon = Math.abs(d) < 0.02 ? Minus : d > 0 ? ArrowUp : ArrowDown;
+                  return (
+                    <div key={w.topic_group} data-testid="group-weight-row">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[#F1F3F5]">{w.topic_group}</span>
+                        <span className="flex items-center gap-1 font-mono">
+                          <Icon className={cn("size-3", Math.abs(d) < 0.02 ? "text-[#8B95A2]" : d > 0 ? "text-green-400" : "text-red-400")} />
+                          <span className="text-[#8B95A2]">{w.prev_weight.toFixed(2)}→</span>
+                          <span className="text-[#F1F3F5]">{w.weight.toFixed(2)}×</span>
+                        </span>
+                      </div>
+                      <div className="relative mt-1 h-1.5 rounded-full bg-[#1E242E]">
+                        <div className="absolute top-0 bottom-0 w-px bg-[#8B95A2]" style={{ left: `${((1 - 0.5) / 1.5) * 100}%` }} />
+                        <div className={cn("h-1.5 rounded-full transition-[width] duration-500", w.weight >= 1 ? "bg-terracotta" : "bg-[#8B95A2]")} style={{ width: `${((w.weight - 0.5) / 1.5) * 100}%` }} />
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-[#8B95A2]">
+                        {pct(w.ctr)} click rate · {w.slots} slots
+                        {(w.votes_more > 0 || w.votes_less > 0) && (
+                          <span data-testid="group-votes"> · <span className="text-green-400">▲{w.votes_more}</span> <span className="text-red-400">▼{w.votes_less}</span> votes</span>
+                        )}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+              {(s.locked || s.reset_at) && (
+                <p className="mt-3 border-t border-[#1E242E] pt-2 font-mono text-[10px] text-[#8B95A2]" data-testid="segment-audit">
+                  {s.locked && <>Locked by {s.locked_by} · {timeAgo(s.locked_at)}</>}
+                  {s.locked && s.reset_at && " · "}
+                  {s.reset_at && <>Reset by {s.reset_by} · {timeAgo(s.reset_at)}</>}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <HistoryDialog segment={historyFor} onClose={() => setHistoryFor(null)} />
+      <Dialog open={resetTarget !== null} onOpenChange={(open) => !open && setResetTarget(null)}>
+        <DialogContent className="dark border border-[#262C36] bg-[#161A20] text-[#F1F3F5]" data-testid="reset-dialog">
+          <DialogHeader>
+            <DialogTitle className="pr-8">Reset {resetTarget?.label} to neutral?</DialogTitle>
+            <DialogDescription>
+              Every topic-group weight in this segment goes back to 1.0×, starting with tomorrow's briefings. The current values stay visible as "was".
+              {resetTarget && !resetTarget.locked && " Weekly tuning will start adjusting them again next Monday unless you also lock the segment."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetTarget(null)} className="border-[#262C36] bg-transparent text-[#F1F3F5] hover:bg-[#1E242E] hover:text-white" data-testid="reset-cancel">Cancel</Button>
+            <Button disabled={reset.isPending} onClick={() => resetTarget && reset.mutate(resetTarget.segment)} className="bg-terracotta text-white hover:bg-[#B3402A]" data-testid="reset-confirm">
+              {reset.isPending ? "Resetting…" : "Reset to 1.0×"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 export default function Admin() {
   const q = useQuery({ queryKey: ["admin-overview"], queryFn: () => apiGet<AdminOverview>("/admin/overview"), refetchInterval: 30000 });
   const d = q.data;
@@ -343,13 +657,22 @@ export default function Admin() {
           </section>
         </div>
 
+        <div className="grid gap-6 lg:grid-cols-2">
+          <SpotlightPanel />
+          <SlackPanel />
+          <SheetsPanel />
+          <HubSpotPanel />
+        </div>
+
         <Tabs defaultValue="analytics">
           <TabsList className="bg-[#161A20]" data-testid="admin-tabs">
             <TabsTrigger value="analytics" data-testid="tab-analytics">Engagement</TabsTrigger>
+            <TabsTrigger value="weights" data-testid="tab-weights">Topic weights</TabsTrigger>
             <TabsTrigger value="articles" data-testid="tab-articles">Article feed</TabsTrigger>
             <TabsTrigger value="users" data-testid="tab-users">Subscribers</TabsTrigger>
           </TabsList>
           <TabsContent value="analytics" className="mt-5">{d && <Analytics data={d} />}</TabsContent>
+          <TabsContent value="weights" className="mt-5"><WeightsPanel /></TabsContent>
           <TabsContent value="articles" className="mt-5"><ArticlesTable /></TabsContent>
           <TabsContent value="users" className="mt-5"><UsersTable /></TabsContent>
         </Tabs>

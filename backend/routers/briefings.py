@@ -3,13 +3,18 @@ click/open tracking redirects used by the emails."""
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import RedirectResponse, Response
+from html import escape
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from lib import pipeline
 from lib.auth import current_member
 from lib.dates import now_utc
 from lib.db import db
+from lib.origin import public_origin
+from lib.topics import TOPIC_SLUGS
 from lib.personalize import generate_today_briefing
 from models.schemas import FeedbackIn
 
@@ -54,18 +59,26 @@ async def feedback(briefing_id: str, body: FeedbackIn, member: dict = Depends(cu
     brief = await db.briefings.find_one({"id": briefing_id, "user_id": member["user_id"]}, {"_id": 0})
     if not brief:
         raise HTTPException(404, "briefing not found")
-    article = await db.articles.find_one({"id": body.article_id}, {"_id": 0, "topic": 1})
-    await db.events.insert_one({
-        "id": str(uuid.uuid4()),
-        "user_id": member["user_id"],
-        "briefing_id": briefing_id,
-        "article_id": body.article_id,
-        "topic": (article or {}).get("topic"),
-        "type": "feedback",
-        "value": body.value,
-        "created_at": now_utc(),
-    })
+    if not await record_feedback(brief, body.article_id, body.value, source="app"):
+        raise HTTPException(404, "story not in this briefing")
     return {"status": "recorded"}
+
+
+async def record_feedback(brief: dict, article_id: str, value: str, source: str) -> dict | None:
+    """One vote per reader per story: a later vote replaces the earlier one. Returns the article."""
+    if article_id not in {s.get("article_id") for s in brief.get("stories", [])}:
+        return None
+    article = await db.articles.find_one({"id": article_id}, {"_id": 0, "topic": 1, "title": 1})
+    if not article:
+        return None
+    await db.events.update_one(
+        {"type": "feedback", "briefing_id": brief["id"], "article_id": article_id},
+        {"$set": {"value": value, "source": source, "topic": article.get("topic"),
+                  "user_id": brief["user_id"], "created_at": now_utc()},
+         "$setOnInsert": {"id": str(uuid.uuid4())}},
+        upsert=True,
+    )
+    return article
 
 
 # ---------------------------------------------------------------- tracking (public)
@@ -113,3 +126,37 @@ async def track_click(briefing_id: str, article_id: str):
         "created_at": now_utc(),
     })
     return RedirectResponse(article["url"], status_code=302)
+
+
+def _feedback_page(title: str, body_html: str) -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} · BriefStream</title>
+<style>body{{margin:0;background:#FAFAF7;color:#141618;font-family:-apple-system,'Segoe UI',Arial,sans-serif}}
+.c{{max-width:520px;margin:12vh auto 0;padding:32px;background:#fff;border:1px solid #E5E2D8;border-radius:6px}}
+.k{{font:600 11px/1 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:#C84B31}}
+h1{{font-family:Georgia,serif;font-size:26px;line-height:1.25;margin:12px 0 10px}}p{{line-height:1.6;color:#2E3338}}
+q{{font-family:Georgia,serif;font-style:italic}}.r{{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}}
+a.b{{display:inline-block;padding:9px 14px;border-radius:4px;text-decoration:none;font-size:14px}}
+a.p{{background:#141618;color:#FAFAF7}}a.s{{border:1px solid #E5E2D8;color:#575E66}}a.b:hover{{opacity:.85}}</style></head>
+<body><div class="c" data-testid="email-feedback-page"><p class="k">BriefStream</p>{body_html}</div></body></html>"""
+
+
+@router.get("/track/feedback/{briefing_id}/{article_id}/{value}", response_class=HTMLResponse)
+async def email_feedback(briefing_id: str, article_id: str, value: Literal["more", "less"], request: Request):
+    """One-tap "more/less of this" from the morning email; the unguessable briefing id is the credential."""
+    brief = await db.briefings.find_one({"id": briefing_id}, {"_id": 0})
+    article = await record_feedback(brief, article_id, value, source="email") if brief else None
+    origin = public_origin(request) or ""
+    if not article:
+        return HTMLResponse(_feedback_page("Link expired", """<h1>That link didn't work</h1>
+<p>This story is no longer in your briefing. You can still tune your topics in the app.</p>"""
+            f'<div class="r"><a class="b p" href="{origin}/settings">Manage interests</a></div>'), status_code=404)
+    topic = TOPIC_SLUGS.get(article.get("topic") or "", "this topic")
+    other = "less" if value == "more" else "more"
+    head = "More stories like this" if value == "more" else "Fewer stories like this"
+    effect = (f"Your next briefings will give <strong>{escape(topic)}</strong> a little more room."
+              if value == "more" else f"Your next briefings will show less <strong>{escape(topic)}</strong>.")
+    return HTMLResponse(_feedback_page("Thanks", f"""<h1 data-testid="email-feedback-heading">{head}. Got it.</h1>
+<p>You rated <q>{escape(article.get('title') or '')}</q>.</p><p>{effect}</p>
+<div class="r"><a class="b p" href="{origin}/today" data-testid="email-feedback-open-app">Open today's briefing</a>
+<a class="b s" href="{origin}/api/track/feedback/{briefing_id}/{article_id}/{other}" data-testid="email-feedback-switch">Actually, {other} of this</a></div>"""))

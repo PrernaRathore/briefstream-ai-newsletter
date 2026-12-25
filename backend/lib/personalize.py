@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import timedelta, timezone
 
 from lib.ai import why_lines
+from lib.tuning import topic_weight, weights_for
 from lib.dates import now_utc
 from lib.db import db
 from lib.topics import TOPIC_SLUGS, role_weight, TOPIC_INDUSTRIES
@@ -32,8 +33,10 @@ def _subject(variant: str, stories: list[dict], user: dict, date_iso: str) -> st
     return f"{len(stories)} stories that matter for {role_label or 'your role'} today"
 
 
-def score_article(article: dict, user: dict, topic_clicks: Counter, seen_ids: set[str]) -> float:
-    """Blend explicit interests, role fit, industry fit, engagement history and significance."""
+def score_article(article: dict, user: dict, topic_clicks: Counter, seen_ids: set[str],
+                  weights: dict[str, float] | None = None, feedback: dict[str, int] | None = None) -> float:
+    """Blend explicit interests, role fit, industry fit, engagement history and significance,
+    then apply the auto-tuned segment weight for the story's topic group."""
     score = (article.get("significance_score") or 0) / 100
     topic = article.get("topic") or ""
     if topic in (user.get("topics") or []):
@@ -48,6 +51,15 @@ def score_article(article: dict, user: dict, topic_clicks: Counter, seen_ids: se
         score += 0.20
     total_clicks = sum(topic_clicks.values()) or 1
     score += 0.15 * min(topic_clicks.get(topic, 0) / total_clicks, 1.0)
+    score += 0.3 * (topic_weight(weights, topic) - 1.0)  # auto-tuned, bounded to ±0.3
+    net = (feedback or {}).get(topic, 0)  # reader's own "more/less of this" votes on this topic
+    score += max(min(0.12 * net, 0.24), -0.3)
+    my_co = (user.get("crm_profile") or {}).get("company_id")
+    if my_co and any(c.get("id") == my_co for c in article.get("crm_companies") or []):
+        score += 0.3  # story mentions the reader's own company (HubSpot company news watch)
+    boost = article.get("team_boost") or {}
+    if boost.get("until") and boost["until"] > now_utc().replace(tzinfo=None):
+        score += min(0.1 * boost.get("count", 0), 0.3)  # team reacted to it in Slack story picks
     if article["id"] in seen_ids:
         score -= 0.5  # avoid repeating stories the reader already saw this week
     return score
@@ -65,6 +77,19 @@ async def _topic_clicks(user_id: str) -> Counter:
         {"user_id": user_id, "type": "click", "created_at": {"$gte": since}}, {"topic": 1}
     ).to_list(500)
     return Counter(c["topic"] for c in clicks if c.get("topic"))
+
+
+async def topic_feedback(user_id: str) -> dict[str, int]:
+    """Net "more" minus "less" votes per topic over the last 30 days."""
+    since = now_utc() - timedelta(days=30)
+    votes = await db.events.find(
+        {"user_id": user_id, "type": "feedback", "created_at": {"$gte": since}}, {"_id": 0, "topic": 1, "value": 1}
+    ).to_list(1000)
+    net: dict[str, int] = {}
+    for v in votes:
+        if v.get("topic"):
+            net[v["topic"]] = net.get(v["topic"], 0) + (1 if v.get("value") == "more" else -1)
+    return net
 
 
 async def _recent_seen_ids(user_id: str) -> set[str]:
@@ -100,9 +125,11 @@ async def generate_today_briefing(user: dict) -> dict | None:
 
     topic_clicks = await _topic_clicks(user["user_id"])
     seen_ids = await _recent_seen_ids(user["user_id"])
+    weights = await weights_for(user)
+    feedback = await topic_feedback(user["user_id"])
     ranked = sorted(
         pool,
-        key=lambda a: score_article(a, user, topic_clicks, seen_ids),
+        key=lambda a: score_article(a, user, topic_clicks, seen_ids, weights, feedback),
         reverse=True,
     )
 

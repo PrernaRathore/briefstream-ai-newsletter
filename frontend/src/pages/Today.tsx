@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Clock } from "lucide-react";
+import { ArrowLeft, Clock, Compass } from "lucide-react";
 import StoryCard from "@/components/StoryCard";
 import { apiGet } from "@/lib/api";
-import type { Briefing, TodayResponse, Urgency } from "@/lib/types";
-import { formatDateLong, useMe } from "@/lib/hooks";
+import type { Briefing, Leaning, TodayResponse, Urgency } from "@/lib/types";
+import { formatDateLong, timeAgo, useMe } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
 const FILTERS: { key: "all" | Urgency; label: string }[] = [
@@ -15,7 +15,32 @@ const FILTERS: { key: "all" | Urgency; label: string }[] = [
   { key: "background", label: "Background" },
 ];
 
-export function BriefingBody({ briefing }: { briefing: Briefing }) {
+function LeaningNote() {
+  const q = useQuery({ queryKey: ["me-leaning"], queryFn: () => apiGet<Leaning>("/me/leaning") });
+  const l = q.data;
+  if (!l) return null;
+  return (
+    <details className="group mt-4 max-w-[700px] rounded-sm border border-border bg-bone/60 text-sm" data-testid="leaning-note">
+      <summary className="flex cursor-pointer list-none items-start gap-2.5 p-3 text-[#2E3338] transition-colors hover:bg-bone [&::-webkit-details-marker]:hidden">
+        <Compass className="mt-0.5 size-4 shrink-0 text-pine" />
+        <span data-testid="leaning-text">{l.sentence}</span>
+        <span className="ml-auto shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground group-open:hidden">why?</span>
+      </summary>
+      <div className="border-t border-border px-3 py-2.5 pl-9 text-xs leading-relaxed text-muted-foreground" data-testid="leaning-detail">
+        Each week BriefStream checks which kinds of stories readers in your segment actually open, and gives those topic
+        groups a little more room in the ranking (at most ±30%). Your own topics, role and reading history still count most.
+        {(l.toward.length > 0 || l.away.length > 0) && (
+          <span className="mt-1.5 block font-mono text-[11px]">
+            {[...l.toward, ...l.away].map((t) => `${t.topic_group} ${t.weight.toFixed(2)}×`).join(" · ")}
+            {l.updated_at && ` · tuned ${timeAgo(l.updated_at)}`}
+          </span>
+        )}
+      </div>
+    </details>
+  );
+}
+
+export function BriefingBody({ briefing, showLeaning }: { briefing: Briefing; showLeaning?: boolean }) {
   const { data: me } = useMe();
   const [filter, setFilter] = useState<"all" | Urgency>("all");
   const stories = useMemo(
@@ -41,6 +66,7 @@ export function BriefingBody({ briefing }: { briefing: Briefing }) {
             <span className="inline-flex items-center gap-1"><Clock className="size-3.5" /> {totalRead} min total</span>
             <span data-testid="briefing-story-count">{briefing.stories.length} stories</span>
           </p>
+          {showLeaning && <LeaningNote />}
         </header>
         <div className="sticky top-14 z-20 -mx-1 flex gap-1 overflow-x-auto border-b border-border bg-paper/90 px-1 py-3 backdrop-blur" data-testid="urgency-filter">
           {FILTERS.map((f) => (
@@ -116,7 +142,7 @@ export default function Today() {
       </div>
     );
   }
-  return <BriefingBody briefing={q.data.briefing} />;
+  return <BriefingBody briefing={q.data.briefing} showLeaning />;
 }
 
 export function BriefingView() {
