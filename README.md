@@ -260,10 +260,6 @@ I defined BriefStream’s product requirements and designed the workflow for tur
 - **Personalization:** Specified how readers could update their interests through email links, how topic weights would adjust automatically, and when those weights could be frozen.
 - **Operations and analytics:** Defined the ops console requirements, including topic drill-downs, Slack digests, Google Sheets analytics, and HubSpot features.
 
-## How I built it
-
-I defined the product through prompts and guided development using **Emergent**, an AI development platform. Emergent generated the implementation (backend, frontend, data model and integrations) and tested each feature against the running app. I reviewed each release against my requirements before moving to the next feature.
-
 ---
 
 *BriefStream AI Newsletter · Created by Prerna Rathore*
