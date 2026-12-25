@@ -2,9 +2,11 @@
 
 **Created by Prerna Rathore**
 
-BriefStream is an AI-powered newsletter platform that turns overlapping news coverage into a personalized eight-story briefing for each reader.
+BriefStream turns overlapping news coverage into a personalized eight-story briefing for each reader. It merges duplicate stories, ranks articles by relevance, and explains why each selected story matters to that reader.
 
-**My role:** I defined the product requirements and designed the newsletter workflow, from article ingestion and deduplication to relevance scoring, summarization, and delivery.
+**My role.** I defined the product requirements, designed the newsletter workflow, selected the integrations, and reviewed each release against the requirements.
+
+**Demo snapshot.** Across its preview runs, BriefStream has ingested 139 articles from live RSS feeds and a sample corpus. 67 articles passed the significance threshold. The walkthrough follows two overlapping articles through deduplication to a single newsletter entry.
 
 ## [▶ Try the Live Demo](https://brief-stream-3.emergent.host) &nbsp;·&nbsp; [🎬 Watch the Walkthrough](https://prernarathore.github.io/briefstream-ai-newsletter/)
 
@@ -259,6 +261,10 @@ I defined BriefStream’s product requirements and designed the workflow for tur
 - **Newsletter pipeline:** Defined the requirements for article ingestion, deduplication, relevance scoring, summarization, and email delivery.
 - **Personalization:** Specified how readers could update their interests through email links, how topic weights would adjust automatically, and when those weights could be frozen.
 - **Operations and analytics:** Defined the ops console requirements, including topic drill-downs, Slack digests, Google Sheets analytics, and HubSpot features.
+
+## How I built it
+
+I defined the product through prompts and guided development using **Emergent**, an AI development platform. Emergent generated the implementation (backend, frontend, data model and integrations) and tested each feature against the running app. I reviewed each release against my requirements before moving to the next feature.
 
 ---
 
