@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BriefStream AI Newsletter · How one story is made</title>
+<meta name="description" content="A worked example from the BriefStream pipeline: two overlapping source items traced to one personalised newsletter entry. Values come from the app's database.">
+<style>
+  :root { --ink:#141618; --muted:#5B636C; --paper:#FAFAF7; --card:#fff; --line:#E5E2D8; --accent:#C84B31; --ok:#2F7D5B; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { padding:20px 40px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
+  header b { font:700 22px Georgia,serif; }
+  header span { color:var(--muted); font-size:13px; letter-spacing:.08em; text-transform:uppercase; }
+  nav { display:flex; gap:6px; padding:12px 40px; flex-wrap:wrap; }
+  nav a { font-size:13px; padding:5px 11px; border-radius:999px; border:1px solid var(--line); color:var(--ink); text-decoration:none; }
+  nav a.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  section { display:none; padding:18px 40px 40px; max-width:1200px; }
+  section.on { display:block; }
+  h2 { font:600 30px/1.2 Georgia,serif; margin:6px 0 4px; }
+  .kicker { color:var(--accent); font:600 12px/1 ui-monospace,Menlo,monospace; letter-spacing:.14em; text-transform:uppercase; }
+  .lede { color:var(--muted); margin:0 0 20px; max-width:860px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; }
+  .card h3 { font:600 19px/1.3 Georgia,serif; margin:6px 0 8px; }
+  .meta { font:12px ui-monospace,Menlo,monospace; color:var(--muted); }
+  .tag { display:inline-block; font:600 11px ui-monospace,Menlo,monospace; padding:2px 7px; border-radius:4px; margin-right:6px; background:#F1EEE6; }
+  .tag.red { background:#FBE6E1; color:var(--accent); }
+  .tag.ok { background:#E3F2EA; color:var(--ok); }
+  .tag.gray { background:#ECECEC; color:#777; }
+  .dim { opacity:.55; }
+  .flow { display:flex; align-items:stretch; gap:10px; flex-wrap:wrap; margin:6px 0 18px; }
+  .step { flex:1 1 180px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .step b { display:block; font-size:14px; margin-bottom:4px; }
+  .step .big { font:700 26px Georgia,serif; color:var(--accent); }
+  .arrow { align-self:center; color:var(--muted); font-size:22px; }
+  table { border-collapse:collapse; width:100%; font-size:15px; }
+  td, th { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; }
+  td.num { text-align:right; font-family:ui-monospace,Menlo,monospace; }
+  tr.total td { font-weight:700; border-top:2px solid var(--ink); }
+  .quote { border-left:3px solid var(--accent); background:#F6F1EA; padding:10px 14px; font-style:italic; border-radius:0 6px 6px 0; }
+  iframe { width:100%; height:560px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  .arch { font:14px/1.45 ui-monospace,Menlo,monospace; background:#111417; color:#E8EAED; padding:22px 24px; border-radius:10px; white-space:pre; overflow:auto; }
+  .arch .a { color:#F0A08C; } .arch .g { color:#8FD3B0; } .arch .m { color:#9AA3AD; }
+  .src { margin-top:22px; font-size:12px; color:var(--muted); }
+  @media (max-width: 800px) { .grid2 { grid-template-columns:1fr; } section, header, nav { padding-left:18px; padding-right:18px; } }
+</style>
+</head>
+<body>
+<header><b>BriefStream AI Newsletter</b><span>How one story is made · Created by Prerna Rathore</span><p style="flex-basis:100%;margin:6px 0 0;color:#5B636C;font-size:15px">BriefStream is an AI-powered newsletter platform that turns overlapping news coverage into a personalized eight-story briefing for each reader.</p></header>
+<nav id="nav">
+  <a href="#raw">1 · Raw sources</a><a href="#dedupe">2 · Duplicate detection</a><a href="#score">3 · Score &amp; summary</a>
+  <a href="#reader">4 · Why this reader</a><a href="#email">5 · Email</a><a href="#arch">6 · Architecture</a>
+</nav>
+
+<section id="raw">
+  <div class="kicker">Step 1 · Ingest &amp; AI tagging</div>
+  <h2>Two outlets, one underlying story</h2>
+  <p class="lede">Both items came in on the same ingest run (2026-12-24, 18:44 UTC) from BriefStream's built-in sample corpus, which backs up the live RSS feeds. The AI tagged each one with a topic, an urgency level and a business-importance score from 0 to 4.</p>
+  <div class="grid2">
+    <div class="card">
+      <span class="tag">CNBC</span><span class="meta">Mona Feld · 15:44 UTC</span>
+      <h3>S&amp;P 500 notches record close as Fed minutes signal one cut before September</h3>
+      <p>The S&amp;P 500 closed at a record after Fed minutes showed a majority of officials back one rate cut before September as inflation cools toward target. Two-year yields fell 8 basis points. Traders now price a 78% chance of a cut at the next meeting.</p>
+      <span class="tag">Markets &amp; Equities</span><span class="tag red">Breaking</span><span class="tag">importance 2/4</span>
+    </div>
+    <div class="card">
+      <span class="tag">Reuters</span><span class="meta">Marcus Bell · 14:44 UTC</span>
+      <h3>Fed minutes hint at September cut; markets rally to records</h3>
+      <p>Federal Reserve minutes showed majority support for one cut before September, sending two-year yields down 8 basis points. Equities rallied to record closes on the read.</p>
+      <span class="tag">Markets &amp; Equities</span><span class="tag red">Breaking</span><span class="tag">importance 3/4</span>
+    </div>
+  </div>
+  <p class="src">Source: the <code>articles</code> collection (fields title, body, source, author, topic, urgency, importance). Code: <code>backend/lib/ingest.py</code>, <code>backend/lib/scoring.py</code>.</p>
+</section>
+
+<section id="dedupe">
+  <div class="kicker">Step 2 · Duplicate detection</div>
+  <h2>The CNBC version is merged into the Reuters story</h2>
+  <p class="lede">Different headlines, same news. Matching headlines word for word would miss this pair, so BriefStream uses two checks.</p>
+  <div class="flow">
+    <div class="step"><b>Text similarity</b>TF-IDF cosine similarity of the two texts<div class="big">0.516</div><span class="meta">≥ 0.45 → ask the AI</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>AI "same story?" check</b>Decision model compares the headlines and sources<div class="big">Yes</div><span class="meta">ai_decided = true</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Keep the best source</b>Highest source quality wins<div class="big">Reuters</div><span class="meta">0.95 vs CNBC 0.90</span></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><span class="tag ok">kept · canonical</span><h3>Reuters: Fed minutes hint at September cut; markets rally to records</h3><span class="meta">moves on to scoring and summarisation</span></div>
+    <div class="card dim"><span class="tag gray">duplicate</span><h3>CNBC: S&amp;P 500 notches record close as Fed minutes signal one cut…</h3><span class="meta">duplicate_of → the Reuters URL · not scored, summarised or sent</span></div>
+  </div>
+  <p class="src">Source: <code>articles.dedupe_group_id</code>, <code>similarity</code>, <code>is_canonical</code>, <code>duplicate_of</code>. Code: <code>backend/lib/dedupe.py</code> (threshold 0.45; the canonical copy is chosen by <code>source_meta(...).quality</code>).</p>
+</section>
+
+<section id="score">
+  <div class="kicker">Step 3 · Significance score &amp; AI summary</div>
+  <h2>87 out of 100: it passes the bar of 72</h2>
+  <p class="lede">The significance score uses the same weights for every story. Stories under 72 never reach a briefing.</p>
+  <div class="grid2">
+    <div class="card">
+      <table>
+        <tr><th>Factor</th><th>Value</th><th>Weight</th><td class="num"><b>Points</b></td></tr>
+        <tr><td>Business importance</td><td>3 / 4 = 0.75</td><td>× 0.45</td><td class="num">33.75</td></tr>
+        <tr><td>Recency</td><td>1.00</td><td>× 0.25</td><td class="num">25.00</td></tr>
+        <tr><td>Source quality (Reuters)</td><td>0.95</td><td>× 0.30</td><td class="num">28.50</td></tr>
+        <tr class="total"><td colspan="3">Significance score (rounded)</td><td class="num">87 ✓</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <span class="kicker">AI summary · 3 sentences</span>
+      <p class="quote">Federal Reserve minutes showed majority support for one interest rate cut before September. Two-year Treasury yields fell 8 basis points following the release. Equities rallied to record closes on the report.</p>
+      <span class="meta">read time 2 min · scored 18:48 UTC</span>
+    </div>
+  </div>
+  <p class="src">Source: <code>articles.significance_score</code> = 87, <code>recency_score</code> = 1.0, <code>source_quality</code> = 0.95, <code>summary</code>. Code: <code>backend/lib/scoring.py</code> (<code>0.45·importance + 0.25·recency + 0.30·quality</code>, threshold 72).</p>
+</section>
+
+<section id="reader">
+  <div class="kicker">Step 4 · Personalisation</div>
+  <h2>Why this reader got it as story #1</h2>
+  <p class="lede">Sample reader: Technology · Founder / Executive · C-Suite, following Venture Capital, M&amp;A, Markets &amp; Equities, AI / Machine Learning, AI Infrastructure &amp; Chips and Cybersecurity. Their profile was pre-filled from a HubSpot sample contact. Every scored story is ranked for each reader, and the top 8 make the briefing.</p>
+  <div class="grid2">
+    <div class="card">
+      <table>
+        <tr><th>Signal</th><td class="num"><b>Points</b></td></tr>
+        <tr><td>Significance (87 / 100)</td><td class="num">0.870</td></tr>
+        <tr><td>Topic is one the reader follows (Markets &amp; Equities)</td><td class="num">+0.350</td></tr>
+        <tr><td>Urgency: Breaking</td><td class="num">+0.080</td></tr>
+        <tr><td>Role fit: founder / exec × markets (1.0)</td><td class="num">+0.250</td></tr>
+        <tr><td>Industry fit: technology</td><td class="num">+0.200</td></tr>
+        <tr><td>Segment weight for C-Suite readers: 1.154×</td><td class="num">+0.046</td></tr>
+        <tr class="total"><td>Personal relevance score</td><td class="num">≈ 1.80</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <span class="kicker">AI "why this matters for you" line</span>
+      <p class="quote">A likely September cut and record highs improve IPO windows and funding valuations for your next raise or exit.</p>
+      <span class="meta">Position 1 of 8 in this reader's 2026-12-25 briefing. The same story is #4 for a sample finance VP, with a different "why" line.</span>
+    </div>
+  </div>
+  <p class="src">Source: <code>briefings.stories[0]</code> (article_id, position, why). Code: <code>backend/lib/personalize.py</code> (<code>score_article</code>). The segment weight is today's tuned value from <code>backend/lib/tuning.py</code>.</p>
+</section>
+
+<section id="email">
+  <div class="kicker">Step 5 · Delivery</div>
+  <h2>The morning email (06:30 UTC)</h2>
+  <p class="lede">This is the real HTML output of <code>render_briefing_email</code> for the same briefing. Links and the tracking pixel are disabled in this copy, and the reader's address is removed. Live emails go out through Emergent's managed email service.</p>
+  <iframe src="email-sample.html" title="Sample briefing email" loading="lazy"></iframe>
+</section>
+
+<section id="arch">
+  <div class="kicker">Step 6 · How it fits together</div>
+  <h2>Architecture</h2>
+  <div class="arch"><span class="m">Browser: React 19 + TypeScript (Vite, TanStack Query)</span>
+   │  relative /api/... calls with the reader's Clerk session token
+   ▼
+<span class="a">FastAPI backend</span> ──── <span class="g">Clerk</span> verifies who is signed in
+   │   routers: users · briefings (+ open/click/vote tracking) · admin · cron
+   │   pipeline: ingest → tag → dedupe → score + summarise → personalise → email
+   │                          │
+   │                          └── <span class="g">LLM</span> via the Emergent universal key
+   │                               (topics, urgency, same-story check, summaries, "why" lines)
+   ├── <span class="g">MongoDB</span>: users · articles · briefings · events · segment_weights · pipeline_runs
+   ├── <span class="g">Managed email</span>: the 06:30 briefing email
+   └── <span class="g">Scheduler</span> (.emergent/crons.yml) → POST /api/cron/{job}: ingest every 2 h, build 05:00, send 06:30</div>
+  <p class="src">Code: <code>backend/server.py</code>, <code>backend/routers/*</code>, <code>backend/lib/*</code>, <code>frontend/src/lib/api.ts</code>.</p>
+</section>
+
+<script>
+  const ids = ["raw", "dedupe", "score", "reader", "email", "arch"];
+  function show() {
+    const id = ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : "raw";
+    document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === id));
+    document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#" + id));
+  }
+  addEventListener("hashchange", show); show();
+</script>
+</body>
+</html>
