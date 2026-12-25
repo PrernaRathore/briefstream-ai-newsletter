@@ -252,9 +252,9 @@ docs/      walkthrough video + player page, worked-example page, screenshots
 
 ---
 
-## My role in building BriefStream
+## My Role in Building BriefStream
 
-I defined BriefStream's product requirements and designed the workflow for turning incoming articles into a personalized eight-story newsletter. I chose the integrations, prioritized features, and reviewed each release against the requirements.
+I defined BriefStream’s product requirements and designed the workflow for turning incoming articles into a personalized eight-story newsletter. I chose the integrations, prioritized features, and reviewed each release against the requirements.
 
 - **Newsletter pipeline:** Defined the requirements for article ingestion, deduplication, relevance scoring, summarization, and email delivery.
 - **Personalization:** Specified how readers could update their interests through email links, how topic weights would adjust automatically, and when those weights could be frozen.
