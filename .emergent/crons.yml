@@ -1,0 +1,29 @@
+crons:
+  - name: ingest-2h
+    description: "Pulls RSS + seed sources, tags, dedupes and scores new articles every 2 hours"
+    cron: "0 */2 * * *"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/ingest"
+    method: POST
+    enabled: true
+  - name: generate-5am
+    description: "Assembles each subscriber's personalised 8-story briefing at 5:00 UTC"
+    cron: "0 5 * * *"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/generate"
+    method: POST
+    enabled: true
+  - name: deliver-630am
+    description: "Emails today's generated briefings to subscribers at 6:30 UTC"
+    cron: "30 6 * * *"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/deliver"
+    method: POST
+    enabled: true
+  - name: weekly-review
+    description: "Writes the weekly AI personalisation and engagement review every Monday 7:00 UTC"
+    cron: "0 7 * * 1"
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    endpoint: "{{BASE_URL}}/api/cron/weekly"
+    method: POST
+    enabled: true
