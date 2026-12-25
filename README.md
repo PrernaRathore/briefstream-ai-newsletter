@@ -4,11 +4,11 @@
 
 BriefStream helps B2B companies replace one generic customer newsletter with an AI-curated, 8-story morning briefing that is personalised for each reader's industry, role, seniority and reading history.
 
-### [▶ Try the Live Demo](https://brief-stream-3.emergent.host) · [🎬 Watch the Demo Video](docs/media/briefstream-demo.mp4)
+### [▶ Try the Live Demo](https://brief-stream-3.emergent.host) · [🎬 Watch the Demo Video](https://prernarathore.github.io/briefstream-ai-newsletter/)
 
-<!-- DEMO VIDEO LINK: if you upload the video to YouTube/Loom, replace BOTH occurrences of
-     docs/media/briefstream-demo.mp4 (the link above and the thumbnail link below) with that public URL. -->
-[![Watch the BriefStream demo (2:53)](docs/media/demo-thumbnail.png)](docs/media/briefstream-demo.mp4)
+<!-- DEMO VIDEO LINK: the video plays on GitHub Pages (docs/index.html). If you upload it to YouTube/Loom instead,
+     replace BOTH occurrences of the github.io URL (the link above and the thumbnail link below) with that public URL. -->
+[![Watch the BriefStream demo (2:53)](docs/media/demo-thumbnail.png)](https://prernarathore.github.io/briefstream-ai-newsletter/)
 
 ---
 
